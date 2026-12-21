@@ -5,12 +5,11 @@
 const cv = document.getElementById('game');
 const ctx = cv.getContext('2d');
 let W = 0, H = 0, DPR = 1;
-const lightC = document.createElement('canvas'), lctx = lightC.getContext('2d');
 function resize() {
   DPR = Math.min(2, window.devicePixelRatio || 1);
   W = window.innerWidth; H = window.innerHeight;
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-  lightC.width = Math.ceil(W / 2); lightC.height = Math.ceil(H / 2);
+  R3.resize(W, H);
 }
 window.addEventListener('resize', resize); resize();
 
@@ -105,7 +104,7 @@ function switchTo(id, force) {
   const old = P;
   if (old.vehicle) { const v = old.vehicle; v.driver = null; old.x = v.x + Math.cos(v.a + Math.PI / 2) * 22; old.y = v.y + Math.sin(v.a + Math.PI / 2) * 22; if (!pedPassable(old.x, old.y)) { old.x = v.x; old.y = v.y; } old.vehicle = null; }
   P = charById(id);
-  G.switchFx = { t: 0, fx: G.cam.x, fy: G.cam.y, z: G.cam.z };
+  G.switchFx = { t: 0, fx: G.cam.x, fy: G.cam.y };
   G.taxi = null; G.wp = null;
   ensureRide(P);
   sfx('switch');
@@ -192,7 +191,7 @@ function respawn() {
   P.cash -= fee; setWanted(0);
   note((G.deadKind === 'police' ? 'Released on bail' : 'Hospital bill') + '  -' + rupees(fee), 'bad');
   for (const p of peds) if (p.hostile && !p.mission) { p.hostile = false; p.state = 'walk'; }
-  G.cam.x = P.x; G.cam.y = P.y;
+  G.cam.x = P.x; G.cam.y = P.y; R3.snapCam();
 }
 
 // ------------------------------------------------------------------ vehicles: enter / exit
@@ -340,10 +339,7 @@ function updateTaxi(dt) {
 }
 
 // ------------------------------------------------------------------ world population
-function onScreen(x, y, m) {
-  const z = G.cam.z, hw = W / 2 / z + (m || 0), hh = H / 2 / z + (m || 0);
-  return Math.abs(x - G.cam.x) < hw && Math.abs(y - G.cam.y) < hh;
-}
+function onScreen(x, y, m) { return R3.onScreen(x, y, (m || 0) + 60); }
 const TRAFFIC_BY = {
   bazaar: ['auto', 'auto', 'scooter', 'scooter', 'sportsbike', 'hatchback', 'auto'],
   docks: ['truck', 'van', 'auto', 'hatchback', 'scooter', 'truck'],
@@ -526,12 +522,17 @@ function updatePlayer(rdt, dt) {
   } else {
     if (engine) engine.g.gain.value = 0;
     const m = Math.hypot(iv.x, iv.y);
+    P.moving = m > 0.1;
     if (m > 0.1) {
       const run = keys.ShiftLeft || keys.ShiftRight || m > 0.85 && (touch.jx || touch.jy);
       const sp = (run ? 150 : 92) * (P.ab.t > 0 && P.id === 'vikram' ? 1.1 : 1);
-      P.a = Math.atan2(iv.y, iv.x);
-      const dx = iv.x / Math.max(1, m) * sp * dt, dy = iv.y / Math.max(1, m) * sp * dt;
-      const r = 6;
+      // camera-relative: up = away from the camera
+      const yaw = R3.camYaw, fx = Math.cos(yaw), fy = Math.sin(yaw);
+      const wx = fx * -iv.y - fy * iv.x, wy = fy * -iv.y + fx * iv.x;
+      const want = Math.atan2(wy, wx);
+      P.a += angDiff(P.a, want) * Math.min(1, dt * 14);
+      const k = Math.min(1, m) * sp * dt;
+      const dx = Math.cos(want) * k, dy = Math.sin(want) * k, r = 6;
       if (pedPassable(P.x + dx + Math.sign(dx) * r, P.y)) P.x += dx;
       if (pedPassable(P.x, P.y + dy + Math.sign(dy) * r)) P.y += dy;
       P.walk += dt * (run ? 16 : 11);
@@ -602,22 +603,9 @@ function stepCommon(rdt) {
   for (const n of G.notes) n.t -= rdt; G.notes = G.notes.filter(n => n.t > 0);
   if (G.subs.length) { G.subs[0].t -= rdt; if (G.subs[0].t <= 0) G.subs.shift(); }
 }
-function baseZoom() { return clamp(Math.min(W, H) / 980, 0.5, 0.95); }
 function updateCam(rdt) {
-  const v = P.vehicle;
-  let tx = P.x, ty = P.y, tz = baseZoom();
-  if (v) { tx += v.vx * 0.45; ty += v.vy * 0.45; tz *= 1 - Math.min(0.32, v.speed / 900); }
-  if (G.switchFx) {
-    const s = G.switchFx; s.t += rdt;
-    const u = s.t;
-    if (u < 0.45) { G.cam.z = s.z + (0.3 - s.z) * (u / 0.45); }
-    else if (u < 1.1) { const k = (u - 0.45) / 0.65, e = k * k * (3 - 2 * k); G.cam.x = s.fx + (tx - s.fx) * e; G.cam.y = s.fy + (ty - s.fy) * e; G.cam.z = 0.3; }
-    else if (u < 1.5) { G.cam.x = tx; G.cam.y = ty; G.cam.z = 0.3 + (tz - 0.3) * ((u - 1.1) / 0.4); }
-    else G.switchFx = null;
-    return;
-  }
-  const k = 1 - Math.pow(0.004, rdt);
-  G.cam.x += (tx - G.cam.x) * k; G.cam.y += (ty - G.cam.y) * k; G.cam.z += (tz - G.cam.z) * (1 - Math.pow(0.1, rdt));
+  G.cam.x = P.x; G.cam.y = P.y;
+  if (G.switchFx) { G.switchFx.t += rdt; if (G.switchFx.t > 1.5) G.switchFx = null; }
 }
 function attract(rdt) {
   attractT += rdt;
@@ -631,107 +619,27 @@ function attract(rdt) {
   for (const k of crickets) updateCricket(k, rdt);
   const path = [[60, 119.5], [190, 119.5]];
   const u = (Math.sin(attractT * 0.02 - 1.2) + 1) / 2;
-  G.cam.x = (path[0][0] + (path[1][0] - path[0][0]) * u) * T; G.cam.y = 117 * T; G.cam.z = baseZoom() * 0.85;
+  G.cam.x = (path[0][0] + (path[1][0] - path[0][0]) * u) * T; G.cam.y = 117 * T;
   G.spawnT -= rdt; if (G.spawnT <= 0) { G.spawnT = 1; spawnWorld(); }
 }
 
 // ------------------------------------------------------------------ rendering
-const RAIN = Array.from({ length: 320 }, () => ({ x: Math.random(), y: Math.random(), s: rand(0.6, 1) }));
-function render() {
-  const z = G.cam.z, sx = (Math.random() - 0.5) * G.shake, sy = (Math.random() - 0.5) * G.shake;
+function render(rdt) {
+  R3.frame(rdt);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  ctx.fillStyle = '#17607a'; ctx.fillRect(0, 0, W, H);
-  const camX = G.cam.x + sx, camY = G.cam.y + sy;
-  ctx.setTransform(DPR * z, 0, 0, DPR * z, DPR * (W / 2 - camX * z), DPR * (H / 2 - camY * z));
-  const vx0 = camX - W / 2 / z, vy0 = camY - H / 2 / z, vx1 = camX + W / 2 / z, vy1 = camY + H / 2 / z;
-  const view = { x0: vx0, y0: vy0, x1: vx1, y1: vy1 };
-  const inV = (x, y, m) => x > vx0 - m && x < vx1 + m && y > vy0 - m && y < vy1 + m;
-  // ground chunks
-  for (let cy = Math.max(0, Math.floor(vy0 / CHPX)); cy <= Math.min(Math.ceil(MH / CH) - 1, Math.floor(vy1 / CHPX)); cy++)
-    for (let cx = Math.max(0, Math.floor(vx0 / CHPX)); cx <= Math.min(Math.ceil(MW / CH) - 1, Math.floor(vx1 / CHPX)); cx++)
-      ctx.drawImage(getChunk(cx, cy), cx * CHPX, cy * CHPX);
-  // water glints
-  ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 1.5;
-  for (let ty = Math.max(0, Math.floor(vy0 / T)); ty <= Math.min(MH - 1, Math.floor(vy1 / T)); ty++)
-    for (let tx = Math.max(0, Math.floor(vx0 / T)); tx <= Math.min(MW - 1, Math.floor(vx1 / T)); tx++) {
-      if (tget(tx, ty) !== WATER) continue; const h = hash2(tx, ty); if (h < 0.55) continue;
-      const ox = Math.sin(G.time * 1.2 + h * 20) * 6;
-      ctx.beginPath(); ctx.moveTo(tx * T + 6 + ox, ty * T + h * 24 + 4); ctx.lineTo(tx * T + 16 + ox, ty * T + h * 24 + 4); ctx.stroke();
-    }
-  // boats at the docks
-  for (const py of [9, 27, 45, 64, 84, 104]) { const bx = 6 * T + Math.sin(G.time * 0.6 + py) * 3, by = (py - 1.3) * T; if (inV(bx, by, 80)) drawBoat(bx, by, py); }
-  // wet sheen
-  if (G.rain > 0.3) { ctx.fillStyle = `rgba(70,90,120,${0.12 * G.rain})`; ctx.fillRect(vx0, vy0, vx1 - vx0, vy1 - vy0); }
-  // traffic lights & CCTV
-  for (const n of nodes) if (n.light && inV(n.x, n.y, 80)) drawSignal(n);
-  for (const c of cctvs) if (inV(c.x, c.y, 40)) drawCCTV(c);
-  // chai stalls
-  for (const c of chaiSpots) if (inV(c.x, c.y, 40)) drawChai(ctx, c, G.time);
-  // markers
-  drawMarkers(inV);
-  for (const d of dogs) if (inV(d.x, d.y, 20)) drawDog(ctx, d);
-  for (const p of peds) if (p.down && inV(p.x, p.y, 20)) drawPerson(ctx, p, G.time);
-  for (const k of crickets) if (inV(k.x1, k.y, 300)) drawCricket(ctx, k);
-  for (const p of peds) if (!p.down && inV(p.x, p.y, 20)) { drawPerson(ctx, p, G.time); if (p.hit > 0) { ctx.fillStyle = 'rgba(255,60,60,.5)'; ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, 7); ctx.fill(); } }
-  for (const c of chars) if (!c.vehicle && inV(c.x, c.y, 20) && (c === P ? G.deadT <= 0 || true : true)) drawPerson(ctx, { x: c.x, y: c.y, a: c.a, look: charLook(c.def, c.outfit), walk: c.walk, punch: c.punch, down: c === P && G.deadT > 0 }, G.time);
-  if (P.id === 'vikram' && P.ab.t > 0 && !P.vehicle) { ctx.strokeStyle = `rgba(255,80,0,${0.5 + Math.sin(G.time * 12) * 0.3})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(P.x, P.y, 15, 0, 7); ctx.stroke(); }
-  const night = darkness() > 0.35;
-  for (const v of vehicles) if (inV(v.x, v.y, 60)) {
-    drawVehicle(ctx, v, G.time, night);
-    if (VTYPES[v.type].kind === 'bike' && v.driver) {
-      const lk = v.driver === 'P' ? charLook(P.def, P.outfit) : v.driver.look;
-      drawPerson(ctx, { x: v.x - Math.cos(v.a) * 2, y: v.y - Math.sin(v.a) * 2, a: v.a, look: Object.assign({}, lk, { backpack: lk.backpack }), walk: 0 }, G.time);
-      if (v.driver !== 'P' || P.id !== 'meera') { ctx.fillStyle = v.driver === 'P' ? '#222' : '#333'; ctx.beginPath(); ctx.arc(v.x - Math.cos(v.a) * 1, v.y - Math.sin(v.a) * 1, 5, 0, 7); ctx.fill(); }
-    }
-  }
-  // lamp posts and festival strings (unlit)
-  for (const l of lamps) if (inV(l.x, l.y, 20)) { ctx.fillStyle = '#555'; ctx.beginPath(); ctx.arc(l.x, l.y, 3, 0, 7); ctx.fill(); ctx.fillStyle = l.sea ? '#f8f3e3' : '#ddd'; ctx.beginPath(); ctx.arc(l.x, l.y, 1.8, 0, 7); ctx.fill(); }
-  ctx.lineWidth = 1;
-  for (const f of festLines) if (inV(f.x1, f.y1, 60)) drawFest(f, false);
-  // particles
-  for (const p of particles) {
-    if (!inV(p.x, p.y, 20)) continue;
-    const u = p.life / p.max;
-    if (p.c === 'smoke') { ctx.fillStyle = `rgba(80,80,80,${0.35 * u})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (2 - u), 0, 7); ctx.fill(); }
-    else if (p.c === 'steam') { ctx.fillStyle = `rgba(255,255,255,${0.4 * u})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (2 - u), 0, 7); ctx.fill(); }
-    else if (p.c === 'fire') { ctx.fillStyle = `rgba(255,${120 + 100 * u | 0},30,${u})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * u, 0, 7); ctx.fill(); }
-    else if (p.c === 'tyre') { ctx.fillStyle = `rgba(20,20,20,${0.4 * u})`; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); }
-    else if (p.c === 'spark') { ctx.fillStyle = `rgba(120,240,255,${u})`; ctx.fillRect(p.x - 1, p.y - 1, 3, 3); }
-    else if (p.c === 'splash') { ctx.strokeStyle = `rgba(200,220,255,${0.6 * u})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(p.x, p.y, (1 - u) * 6 + 1, 0, 7); ctx.stroke(); }
-    else { ctx.fillStyle = `rgba(255,255,255,${u})`; ctx.fillRect(p.x - 1, p.y - 1, 2, 2); }
-  }
-  // rain splashes on the ground
-  if (G.rain > 0.3) for (let i = 0; i < 6 * G.rain; i++) particles.push({ x: rand(vx0, vx1), y: rand(vy0, vy1), vx: 0, vy: 0, life: 0.35, max: 0.35, r: 1, c: 'splash' });
-  // speech bubbles & floaters
+  ctx.clearRect(0, 0, W, H);
+  // speech bubbles and floating text, projected from the 3D scene
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const p of peds) if (p.bubble && !p.down && inV(p.x, p.y, 60)) bubble(p.x, p.y - 18, p.bubble.txt);
-  for (const k of crickets) for (const p of k.kids) if (p.bubble) bubble(p.x, p.y - 16, p.bubble.txt);
-  for (const f of floaters) if (inV(f.x, f.y, 60)) { ctx.globalAlpha = Math.min(1, f.t); bubble(f.x, f.y, f.txt); ctx.globalAlpha = 1; }
-  // night lighting
-  const dk = darkness();
-  if (dk > 0.02) renderNight(dk, view, inV);
-  // world-space target chevron
-  const tg = missionTarget() || G.wp;
-  if (tg && G.started && inV(tg.x, tg.y, 0)) {
-    const b = Math.sin(G.time * 5) * 4;
-    ctx.fillStyle = '#ffd60a'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(tg.x, tg.y - 22 + b); ctx.lineTo(tg.x - 10, tg.y - 36 + b); ctx.lineTo(tg.x + 10, tg.y - 36 + b); ctx.closePath(); ctx.fill(); ctx.stroke();
-  }
-  // screen-space effects
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  if (G.rain > 0.05) {
-    ctx.strokeStyle = `rgba(190,210,235,${0.45 * G.rain})`; ctx.lineWidth = 1;
-    ctx.beginPath();
-    const n = Math.floor(RAIN.length * G.rain);
-    for (let i = 0; i < n; i++) { const r = RAIN[i]; r.y += 0.03 * r.s; r.x += 0.006 * r.s; if (r.y > 1) { r.y -= 1; r.x = Math.random(); } if (r.x > 1) r.x -= 1; const x = r.x * W, y = r.y * H; ctx.moveTo(x, y); ctx.lineTo(x - 5 * r.s, y - 16 * r.s); }
-    ctx.stroke();
-    ctx.fillStyle = `rgba(40,60,85,${0.14 * G.rain})`; ctx.fillRect(0, 0, W, H);
-  }
-  if (G.lightning > 0) { ctx.fillStyle = `rgba(230,240,255,${G.lightning * 2})`; ctx.fillRect(0, 0, W, H); }
+  const near = o => Math.hypot(o.x - G.cam.x, o.y - G.cam.y) < 520;
+  const show = (x, y, h, txt) => { const p = R3.project(x, y, h); if (p.front && p.x > 0 && p.x < W && p.y > 0 && p.y < H) bubble(p.x, p.y, txt); };
+  for (const p of peds) if (p.bubble && !p.down && near(p)) show(p.x, p.y, 30, p.bubble.txt);
+  for (const k of crickets) for (const p of k.kids) if (p.bubble && near(p)) show(p.x, p.y, 24, p.bubble.txt);
+  for (const f of floaters) if (near(f)) { ctx.globalAlpha = Math.min(1, f.t); show(f.x, f.y, 32 + (1.4 - f.t) * 12, f.txt); ctx.globalAlpha = 1; }
   if (G.focus) { ctx.fillStyle = 'rgba(214,40,40,.12)'; ctx.fillRect(0, 0, W, H); vignette('rgba(120,0,0,.55)'); }
   if (P.ab.t > 0 && P.id === 'vikram') vignette('rgba(255,70,0,.35)');
   if (G.hurt > 0) vignette(`rgba(200,0,0,${G.hurt})`);
   if (G.flash > 0) { ctx.fillStyle = `rgba(150,80,255,${G.flash})`; ctx.fillRect(0, 0, W, H); }
+  if (G.lightning > 0) { ctx.fillStyle = `rgba(230,240,255,${G.lightning})`; ctx.fillRect(0, 0, W, H); }
   if (G.signalJam > 0 && G.started) { ctx.fillStyle = 'rgba(123,44,191,.08)'; for (let i = 0; i < 6; i++) ctx.fillRect(0, (G.time * 300 + i * 137) % H, W, 2); }
   if (G.started) drawHUD();
 }
@@ -740,133 +648,11 @@ function vignette(col) {
   g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, col); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 }
 function bubble(x, y, txt) {
-  ctx.font = `600 10px ${FONT}`;
-  const w = ctx.measureText(txt).width + 10;
-  ctx.fillStyle = 'rgba(255,255,255,.92)'; rrect(ctx, x - w / 2, y - 8, w, 15, 6); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(x - 3, y + 6); ctx.lineTo(x, y + 11); ctx.lineTo(x + 3, y + 6); ctx.fill();
+  ctx.font = `600 12px ${FONT}`;
+  const w = ctx.measureText(txt).width + 12;
+  ctx.fillStyle = 'rgba(255,255,255,.93)'; rrect(ctx, x - w / 2, y - 9, w, 18, 7); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x - 3, y + 8); ctx.lineTo(x, y + 13); ctx.lineTo(x + 3, y + 8); ctx.fill();
   ctx.fillStyle = '#222'; ctx.fillText(txt, x, y);
-}
-function drawBoat(x, y, py) {
-  const cols = ['#1d3557', '#e63946', '#2a9d8f', '#ffb703', '#6a4c93', '#f77f00'];
-  ctx.save(); ctx.translate(x, y);
-  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(4, 4, 70, 14, 0, 0, 7); ctx.fill();
-  ctx.fillStyle = cols[py % 6]; ctx.beginPath(); ctx.moveTo(-70, 0); ctx.quadraticCurveTo(-40, -15, 60, -12); ctx.lineTo(76, 0); ctx.lineTo(60, 12); ctx.quadraticCurveTo(-40, 15, -70, 0); ctx.fill();
-  ctx.fillStyle = '#f1e3c6'; ctx.fillRect(-20, -8, 40, 16);
-  ctx.fillStyle = cols[(py + 2) % 6]; ctx.fillRect(-60, -2, 120, 3);
-  ctx.strokeStyle = '#6b4226'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(30, 0); ctx.lineTo(30, -20); ctx.stroke();
-  const fl = ['#e63946', '#ffb703', '#2a9d8f', '#f1faee'];
-  for (let i = 0; i < 4; i++) { ctx.fillStyle = fl[i]; ctx.beginPath(); ctx.moveTo(30, -20 + i * 3); ctx.lineTo(38 + Math.sin(G.time * 5 + i) * 2, -19 + i * 3); ctx.lineTo(30, -18 + i * 3); ctx.fill(); }
-  ctx.restore();
-}
-function drawSignal(n) {
-  const ph = Math.floor(G.time / 9) % 2, inPhase = (G.time % 9) > 1.2, jam = G.jamLights > 0;
-  const vG = !jam && inPhase && ph === 0, hG = !jam && inPhase && ph === 1;
-  for (const [dx, dy, vert] of [[-58, -58, true], [58, 58, true], [58, -58, false], [-58, 58, false]]) {
-    const x = n.x + dx, y = n.y + dy; const g = vert ? vG : hG;
-    ctx.fillStyle = '#222'; rrect(ctx, x - 4, y - 9, 8, 18, 2); ctx.fill();
-    ctx.fillStyle = !g ? (jam && (G.time * 4 | 0) % 2 ? '#550000' : '#ff3b30') : '#3b0d0d'; ctx.beginPath(); ctx.arc(x, y - 4, 2.6, 0, 7); ctx.fill();
-    ctx.fillStyle = g ? '#30d158' : '#0d2b14'; ctx.beginPath(); ctx.arc(x, y + 4, 2.6, 0, 7); ctx.fill();
-  }
-}
-function drawCCTV(c) {
-  ctx.fillStyle = '#444'; ctx.fillRect(c.x - 1.5, c.y - 1.5, 3, 3);
-  ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(G.time * 0.4 + c.x);
-  ctx.fillStyle = '#ddd'; ctx.fillRect(-3, -3, 11, 6); ctx.fillStyle = '#333'; ctx.fillRect(7, -2, 3, 4);
-  if (G.signalJam <= 0 && G.wanted > 0 && G.started) { ctx.fillStyle = 'rgba(255,40,40,.08)'; ctx.beginPath(); ctx.moveTo(8, 0); ctx.arc(8, 0, 120, -0.4, 0.4); ctx.fill(); }
-  ctx.restore();
-  ctx.fillStyle = G.signalJam > 0 ? '#555' : ((G.time * 2 | 0) % 2 ? '#ff3b30' : '#600'); ctx.beginPath(); ctx.arc(c.x, c.y, 1.6, 0, 7); ctx.fill();
-}
-function drawFest(f, lit) {
-  const n = Math.max(4, Math.round(Math.hypot(f.x2 - f.x1, f.y2 - f.y1) / 7));
-  const cols = ['#ff006e', '#ffbe0b', '#3a86ff', '#06d6a0', '#fb5607', '#8338ec'];
-  if (!lit) { ctx.strokeStyle = 'rgba(40,40,40,.35)'; ctx.lineWidth = 0.8; ctx.beginPath(); }
-  for (let i = 0; i <= n; i++) {
-    const u = i / n, sag = Math.sin(u * Math.PI) * 8;
-    const x = f.x1 + (f.x2 - f.x1) * u + (f.y1 === f.y2 ? 0 : sag), y = f.y1 + (f.y2 - f.y1) * u + (f.y1 === f.y2 ? sag : 0);
-    if (!lit) { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); continue; }
-    const on = ((i + Math.floor(G.time * 4 + f.s * 10)) % 3) !== 0;
-    if (!on) continue;
-    const c = cols[(i + Math.floor(f.s * 6)) % cols.length];
-    ctx.fillStyle = c; ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(x, y, 1.8, 0, 7); ctx.fill();
-  }
-  if (!lit) ctx.stroke();
-}
-function renderNight(dk, view, inV) {
-  const lw = lightC.width, lh = lightC.height, z = G.cam.z;
-  const toL = (x, y) => [((x - view.x0) / (view.x1 - view.x0)) * lw, ((y - view.y0) / (view.y1 - view.y0)) * lh];
-  const sc = lw / (view.x1 - view.x0);
-  lctx.globalCompositeOperation = 'source-over'; lctx.clearRect(0, 0, lw, lh);
-  lctx.fillStyle = `rgba(8,12,38,${dk})`; lctx.fillRect(0, 0, lw, lh);
-  lctx.globalCompositeOperation = 'destination-out';
-  const hole = (x, y, r, a) => { const [lx, ly] = toL(x, y), rr = r * sc; const g = lctx.createRadialGradient(lx, ly, 0, lx, ly, rr); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)'); lctx.fillStyle = g; lctx.fillRect(lx - rr, ly - rr, rr * 2, rr * 2); };
-  for (const l of lamps) if (inV(l.x, l.y, 120)) hole(l.x, l.y, l.sea ? 80 : 95, 0.85);
-  for (const c of chaiSpots) if (inV(c.x, c.y, 80)) hole(c.x, c.y, 55, 0.8);
-  for (const f of festLines) if (inV(f.x1, f.y1, 60)) hole((f.x1 + f.x2) / 2, (f.y1 + f.y2) / 2, 40, 0.5);
-  for (const n of nodes) if (n.light && inV(n.x, n.y, 100)) hole(n.x, n.y, 70, 0.4);
-  for (const v of vehicles) if (inV(v.x, v.y, 220) && v.driver && !v.wrecked) {
-    const L = VTYPES[v.type].len;
-    for (let k = 1; k <= 3; k++) hole(v.x + Math.cos(v.a) * (L / 2 + 30 * k), v.y + Math.sin(v.a) * (L / 2 + 30 * k), 26 + k * 10, 0.55);
-    if (v.siren) hole(v.x, v.y, 70, 0.5);
-  }
-  if (!P.vehicle) hole(P.x, P.y, 60, 0.45);
-  ctx.save(); ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(lightC, 0, 0, W, H); ctx.restore();
-  // lit windows and glows on top
-  ctx.globalCompositeOperation = 'lighter';
-  for (const b of blds) {
-    const x = b.x * T, y = b.y * T, w = b.w * T, h = b.h * T;
-    if (x > view.x1 || x + w < view.x0 || y > view.y1 || y + h < view.y0) continue;
-    if (b.kind === 'container') continue;
-    ctx.fillStyle = b.kind === 'tower' ? `rgba(140,200,255,${dk * 0.5})` : `rgba(255,200,90,${dk * 0.55})`;
-    const step = b.kind === 'tower' ? 12 : 16;
-    for (let i = x + 4; i < x + w - 6; i += step) for (let j = y + 4; j < y + h - 6; j += step) {
-      if (hash2(i * 7 + b.id, j * 3) > (b.kind === 'tower' ? 0.55 : 0.78)) ctx.fillRect(i, j, 6, 4);
-    }
-  }
-  for (const l of lamps) if (inV(l.x, l.y, 30)) { ctx.fillStyle = `rgba(255,220,150,${dk * 0.8})`; ctx.beginPath(); ctx.arc(l.x, l.y, 6, 0, 7); ctx.fill(); }
-  for (const f of festLines) if (inV(f.x1, f.y1, 60)) drawFest(f, true);
-  for (const v of vehicles) if (v.siren && inV(v.x, v.y, 80)) { const fl = (G.time * 6 | 0) % 2; ctx.fillStyle = fl ? 'rgba(255,40,40,.35)' : 'rgba(40,90,255,.35)'; ctx.beginPath(); ctx.arc(v.x, v.y, 34, 0, 7); ctx.fill(); }
-  ctx.globalCompositeOperation = 'source-over';
-}
-function drawMarkers(inV) {
-  if (!G.started) return;
-  const t = G.time;
-  if (!G.mission) for (const m of MISSIONS) {
-    if (!missionAvailable(m, SAVE)) continue;
-    const p = m.start(); if (!inV(p.x, p.y, 60)) continue;
-    const mine = m.who === 'any' || m.who === P.id;
-    const col = m.who === 'any' ? '#ffd60a' : charById(m.who).def.color;
-    ctx.globalAlpha = mine ? 1 : 0.45;
-    ctx.fillStyle = col; ctx.globalAlpha *= 0.25; ctx.beginPath(); ctx.arc(p.x, p.y, 26 + Math.sin(t * 3) * 4, 0, 7); ctx.fill();
-    ctx.globalAlpha = mine ? 1 : 0.45; ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p.x, p.y, 20, 0, 7); ctx.stroke();
-    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p.x, p.y - 30 + Math.sin(t * 4) * 3, 11, 0, 7); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.font = `800 13px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(m.who === 'any' ? '★' : m.who[0].toUpperCase(), p.x, p.y - 29 + Math.sin(t * 4) * 3);
-    ctx.globalAlpha = 1;
-  }
-  const M = G.mission;
-  if (M) {
-    const tg = missionTarget();
-    if (tg && (M.def.id === 'sprint' || M.def.id === 'heist' || M.def.id === 'testdrive' || tg.box)) {
-      ctx.strokeStyle = '#ffd60a'; ctx.lineWidth = 4; ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.arc(tg.x, tg.y, tg.box ? 22 : 60 + Math.sin(t * 4) * 6, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
-    }
-    if (M.def.id === 'sprint' && M.cps) { const n = M.cps[M.ci + 1]; if (n) { ctx.strokeStyle = 'rgba(255,214,10,.35)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(n.x, n.y, 50, 0, 7); ctx.stroke(); } }
-    if (M.boxes) for (const b of M.boxes.slice(M.bi)) drawBox(b);
-    if (M.box && M.si === 0) drawBox(M.box);
-  }
-  // safehouse door + dealer
-  const sd = SPECIAL['safe_' + P.id].door;
-  if (inV(sd.x, sd.y, 30)) { ctx.fillStyle = P.def.color; ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.arc(sd.x, sd.y, 10 + Math.sin(t * 3) * 2, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
-  const dd = SPECIAL.dealer.door;
-  if (inV(dd.x, dd.y, 30)) { ctx.fillStyle = '#2a9d8f'; ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.arc(dd.x, dd.y, 10 + Math.sin(t * 3) * 2, 0, 7); ctx.fill(); ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.font = `800 11px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText('₹', dd.x, dd.y + 1); }
-  // taxi
-  if (G.taxi) {
-    const tg = G.taxi.state === 'seek' ? G.taxi.fare : G.taxi.dest;
-    if (tg) { ctx.strokeStyle = '#06d6a0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(tg.x, tg.y, 30 + Math.sin(t * 4) * 4, 0, 7); ctx.stroke(); }
-  }
-}
-function drawBox(b) {
-  ctx.fillStyle = '#495057'; ctx.fillRect(b.x - 7, b.y - 9, 14, 18); ctx.fillStyle = '#adb5bd'; ctx.fillRect(b.x - 5, b.y - 7, 10, 6);
-  ctx.fillStyle = (G.time * 3 | 0) % 2 ? '#06d6a0' : '#0a3'; ctx.fillRect(b.x - 4, b.y + 2, 3, 3);
 }
 
 // ------------------------------------------------------------------ HUD
@@ -964,9 +750,10 @@ function drawHUD() {
   // off-screen waypoint arrow
   const tg = missionTarget() || G.wp || (G.taxi && (G.taxi.state === 'seek' ? G.taxi.fare : G.taxi.dest));
   if (tg) {
-    const z = G.cam.z, sx = W / 2 + (tg.x - G.cam.x) * z, sy = H / 2 + (tg.y - G.cam.y) * z;
-    if (sx < 20 || sy < 20 || sx > W - 20 || sy > H - 20) {
-      const ang = Math.atan2(sy - H / 2, sx - W / 2), m = 46;
+    const pr = R3.project(tg.x, tg.y, 20), sx = pr.x, sy = pr.y;
+    if (!pr.front || sx < 20 || sy < 20 || sx > W - 20 || sy > H - 20) {
+      const rel = angDiff(R3.camYaw, Math.atan2(tg.y - P.y, tg.x - P.x));
+      const ang = rel - Math.PI / 2, m = 46;
       const k = Math.min((W / 2 - m) / Math.abs(Math.cos(ang) || 1e-6), (H / 2 - m) / Math.abs(Math.sin(ang) || 1e-6));
       const ax = W / 2 + Math.cos(ang) * k, ay = H / 2 + Math.sin(ang) * k;
       ctx.save(); ctx.translate(ax, ay); ctx.rotate(ang);
@@ -1186,9 +973,14 @@ cv.addEventListener('pointerdown', e => {
     G.mapOpen = false; return;
   }
   if (Math.hypot(e.clientX - 46, e.clientY - 46) < 40) { holdPortrait = setTimeout(() => { wheelOpen(); }, 280); cv.setPointerCapture(e.pointerId); }
+  else { drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); }
 });
-cv.addEventListener('pointermove', e => { if (G.wheel) wheelPick(e.clientX, e.clientY); });
-cv.addEventListener('pointerup', () => { clearTimeout(holdPortrait); holdPortrait = null; if (G.wheel) wheelCommit(); });
+let drag = null;
+cv.addEventListener('pointermove', e => {
+  if (G.wheel) { wheelPick(e.clientX, e.clientY); return; }
+  if (drag && drag.id === e.pointerId) { R3.camYaw += (e.clientX - drag.x) * 0.006; R3.camPitch += (e.clientY - drag.y) * 0.004; drag.x = e.clientX; drag.y = e.clientY; }
+});
+cv.addEventListener('pointerup', () => { clearTimeout(holdPortrait); holdPortrait = null; drag = null; if (G.wheel) wheelCommit(); });
 window.addEventListener('mousemove', e => { if (G.wheel) wheelPick(e.clientX, e.clientY); });
 
 // touch controls
@@ -1229,7 +1021,7 @@ function startGame() {
   audioInit();
   $('title').hidden = true; G.started = true; if (touchMode) $('touch').hidden = false;
   for (const c of chars) { const sv = c; ensureRide(sv); }
-  G.cam.x = P.x; G.cam.y = P.y; G.cam.z = baseZoom();
+  G.cam.x = P.x; G.cam.y = P.y; R3.snapCam();
   peds.length = 0; dogs.length = 0; crickets.length = 0;
   for (let i = vehicles.length - 1; i >= 0; i--) if (!vehicles[i].persist) vehicles.splice(i, 1);
   G.spawnT = 0;
@@ -1242,12 +1034,13 @@ function startGame() {
 function boot(hot) {
   genWorld();
   buildMinimap();
+  R3.init(); R3.resize(W, H);
   loadSave(hot);
   buildChars();
   setupTitle(); setupTouch();
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { clearChunks(); });
-  setTimeout(clearChunks, 2500);
-  G.cam.x = 120 * T; G.cam.y = 117 * T; G.cam.z = baseZoom() * 0.85;
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { clearChunks(); R3.resetChunks(); });
+  setTimeout(() => { clearChunks(); R3.resetChunks(); }, 2500);
+  G.cam.x = 120 * T; G.cam.y = 117 * T;
   $('menuClose').addEventListener('click', closeMenu);
   setInterval(() => { if (G.started && !G.mission) saveGame(); }, 30000);
   window.claude?.hot?.snapshot?.(() => { if (G.started) saveGame(); return SAVE; });
@@ -1256,7 +1049,7 @@ function boot(hot) {
     if (G.started && !G.paused && !G.menu && !G.mapOpen) update(rdt);
     else if (!G.started) attract(rdt);
     stepCommon(rdt);
-    render();
+    render(rdt);
     requestAnimationFrame(loop);
   });
 }

@@ -1,6 +1,8 @@
 # Samudrapur
 
-A top-down open-world browser game set in Samudrapur, an original fictional coastal Indian city. Plain HTML5 canvas, no build step: open `index.html` through any static server (`python3 -m http.server`) and play.
+A 3D open-world browser game set in Samudrapur, an original fictional coastal Indian city. Rendered with Three.js (r128, loaded from cdnjs), no build step: open `index.html` through any static server (`python3 -m http.server`) and play.
+
+The simulation runs on a 2D map (tiles, road graph, traffic, police) and `js/render3d.js` turns it into a low-poly 3D city: extruded buildings with lit windows at night, trilingual shop signs, chase camera, shadows from a moving sun, rain, festival bulbs and street lamps. Slow devices automatically drop shadows and then resolution.
 
 ## The city
 - **Koliwada Docks** — fishing piers, boats, warehouses, container yards, the Koliwada Crew (blue).
@@ -35,7 +37,7 @@ Side activity: drive an auto-rickshaw and press E for taxi fares.
 Auto-rickshaw, scooter, sports bike, hatchback, sedan, sports coupe, SUV, delivery van, truck, city bus and the Samudrapur Police jeep.
 
 ## Controls
-WASD/arrows walk and drive · Shift sprint · Space punch/handbrake · F enter/exit (or steal) · E interact · Q ability · hold Tab switch · M map · H horn · Esc pause. Touch screens get a stick and buttons.
+WASD/arrows walk (camera-relative) and drive · drag the screen to orbit the camera · Shift sprint · Space punch/handbrake · F enter/exit (or steal) · E interact · Q ability · hold Tab switch · M map · H horn · Esc pause. Touch screens get a stick and buttons.
 
 ## Files
-`js/world.js` map and road graph · `js/draw.js` rendering and sprites · `js/entities.js` vehicles, people, dogs, cricket, chai · `js/missions.js` story · `js/game.js` loop, police, weather, HUD, input.
+`js/world.js` map and road graph · `js/render3d.js` 3D scene, models, camera · `js/draw.js` ground textures, minimap, portraits · `js/entities.js` vehicles, people, dogs, cricket, chai · `js/missions.js` story · `js/game.js` loop, police, weather, HUD, input.

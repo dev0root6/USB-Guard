@@ -359,24 +359,6 @@ function updateDog(d, dt) {
   if (pedPassable(nx, ny)) { d.x = nx; d.y = ny; } else d.a += Math.PI * 0.7;
   d.walk += dt * sp * 0.25;
 }
-function drawDog(g, d) {
-  g.save(); g.translate(d.x, d.y);
-  g.fillStyle = 'rgba(0,0,0,.2)'; g.beginPath(); g.ellipse(2, 3, 9, 5, 0, 0, 7); g.fill();
-  g.rotate(d.a);
-  if (d.state === 'sleep') {
-    g.fillStyle = d.col; g.beginPath(); g.arc(0, 0, 7, 0, 7); g.fill(); g.fillStyle = shade(d.col, -0.25); g.beginPath(); g.arc(3, 2, 3.4, 0, 7); g.fill();
-    g.restore(); return;
-  }
-  const lg = Math.sin(d.walk) * 2.5;
-  g.fillStyle = shade(d.col, -0.2); g.fillRect(3 + lg, -5, 2, 3); g.fillRect(3 - lg, 2, 2, 3); g.fillRect(-5 - lg, -5, 2, 3); g.fillRect(-5 + lg, 2, 2, 3);
-  g.fillStyle = d.col; g.beginPath(); g.ellipse(0, 0, 8, 4, 0, 0, 7); g.fill();
-  if (d.spot) { g.fillStyle = shade(d.col, -0.35); g.beginPath(); g.arc(-2, -1, 2.2, 0, 7); g.fill(); }
-  g.beginPath(); g.fillStyle = d.col; g.arc(8, 0, 3.6, 0, 7); g.fill();
-  g.fillStyle = shade(d.col, -0.3); g.fillRect(7, -4, 2, 2); g.fillRect(7, 2, 2, 2); g.fillRect(11, -1, 1.5, 2);
-  g.strokeStyle = d.col; g.lineWidth = 2; g.beginPath(); g.moveTo(-7, 0); g.lineTo(-12, Math.sin(d.tail) * 3); g.stroke();
-  g.restore();
-}
-
 // ---- cricket in the lanes --------------------------------------------------------
 function makeCricket(spot) {
   const len = Math.min(spot.x2 - spot.x1, 7 * T), y = spot.y + 6;
@@ -411,27 +393,4 @@ function updateCricket(k, dt) {
   else if (k.t < T3) { if (k.bat.punch <= 0 && k.t < T2 + 0.1) k.bat.punch = 0.25; const u = (k.t - T2) / (T3 - T2); const f = k.f[k.dir > 0 ? 1 : 0]; k.ball.x = k.x1 + 8 + (f.x - k.x1 - 8) * u; k.ball.y = k.y + (f.y - k.y) * u; k.ball.z = Math.sin(u * Math.PI) * 16; }
   else { k.t = 0; k.dir = 0; k.score += pick([0, 1, 1, 2, 4, 6]); if (Math.random() < 0.25) pick(k.kids).bubble = { txt: pick(['Four!', 'Six!', 'Howzat!', 'Out!', 'Ek run!', 'ಸಿಕ್ಸ್!']), t: 2 }; }
   if (k.bat.punch > 0) k.bat.punch -= dt;
-}
-function drawCricket(g, k) {
-  g.fillStyle = '#f1e3c6'; for (const sx of [k.x1 - 4, k.x2 + 12]) for (let i = -1; i <= 1; i++) g.fillRect(sx, k.y + i * 3 - 1, 2, 2);
-  g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; g.strokeRect(k.x1 - 6, k.y - 6, k.x2 - k.x1 + 22, 12);
-  for (const p of k.kids) drawPerson(g, p, G.time);
-  g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.arc(k.ball.x + 2, k.ball.y + 2, 2, 0, 7); g.fill();
-  g.fillStyle = '#e63946'; g.beginPath(); g.arc(k.ball.x, k.ball.y - (k.ball.z || 0), 2.4, 0, 7); g.fill();
-}
-
-// ---- chai stalls -----------------------------------------------------------------
-function drawChai(g, c, t) {
-  const x = c.x, y = c.y;
-  g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x - 13, y - 7, 30, 18);
-  g.fillStyle = '#6b4226'; g.fillRect(x - 15, y - 9, 28, 16);
-  g.fillStyle = '#8b5a2b'; g.fillRect(x - 15, y - 9, 28, 3);
-  g.fillStyle = c.d === 'sea' ? '#3a86ff' : '#e63946'; g.fillRect(x - 17, y - 13, 32, 6);
-  g.fillStyle = '#f1faee'; for (let i = 0; i < 4; i++) g.fillRect(x - 15 + i * 8, y - 13, 4, 6);
-  g.fillStyle = '#adb5bd'; g.beginPath(); g.arc(x + 4, y - 1, 4.5, 0, 7); g.fill(); g.fillStyle = '#495057'; g.beginPath(); g.arc(x + 4, y - 1, 2, 0, 7); g.fill();
-  g.fillStyle = '#f1faee'; for (let i = 0; i < 4; i++) g.fillRect(x - 11 + i * 3.5, y + 1, 2.5, 3);
-  if (Math.random() < 0.08) particles.push({ x: x + 4, y: y - 4, vx: rand(-3, 3), vy: -14, life: 1.6, max: 1.6, r: 3, c: 'steam' });
-  g.fillStyle = 'rgba(30,20,10,.75)'; rrect(g, x - 26, y + 9, 52, 13, 3); g.fill();
-  g.fillStyle = '#ffe8a3'; g.font = `700 7px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(c.name.en + ' · ' + c.name.hi, x, y + 13); g.font = `600 6px ${FONT}`; g.fillText(c.name.kn + ' · ₹10', x, y + 19);
 }

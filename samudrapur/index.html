@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Samudrapur</title>
-<meta name="claude:search" content="Samudrapur is a top-down open-world crime-action game set in a fictional coastal Indian city with an old bazaar, fishing docks, a seafront promenade, a tech park and a flyover loop. Play as four switchable protagonists, drive auto-rickshaws, scooters and cars, run taxi fares, dodge the police and play five story missions. Day-night cycle, monsoon rain, festival lights, chai stalls, street dogs and lane cricket fill the streets.">
+<meta name="claude:search" content="Samudrapur is a 3D open-world crime-action game set in a fictional coastal Indian city with an old bazaar, fishing docks, a seafront promenade, a tech park and a flyover loop. Play as four switchable protagonists, drive auto-rickshaws, scooters and cars, run taxi fares, dodge the police and play five story missions. Day-night cycle, monsoon rain, festival lights, chai stalls, street dogs and lane cricket fill the streets.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Noto+Sans+Devanagari:wght@500;700&family=Noto+Sans+Kannada:wght@500;700&display=swap" rel="stylesheet">
@@ -12,7 +12,7 @@
 :root{color-scheme:dark;--ink:#fff8e7;--sun:#ffd60a;--sea:#0b3c5d;--chili:#d62828}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden;background:#0b1d2a;color:var(--ink);font:16px/1.45 'Baloo 2','Noto Sans Devanagari','Noto Sans Kannada',system-ui,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none}
-canvas#game{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+canvas#gl,canvas#game{position:fixed;inset:0;width:100vw;height:100vh;display:block}canvas#game{background:transparent}
 #title{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:linear-gradient(180deg,rgba(11,29,42,.15) 0%,rgba(11,29,42,.55) 45%,rgba(11,29,42,.93) 100%);overflow:auto}
 #title .in{width:min(1100px,100%);text-align:center}
 #title h1{margin:0;font-size:clamp(44px,9vw,96px);line-height:1;font-weight:800;letter-spacing:.01em;color:var(--sun);text-shadow:0 4px 0 var(--chili),0 10px 30px rgba(0,0,0,.6)}
@@ -52,6 +52,7 @@ canvas#game{position:fixed;inset:0;width:100vw;height:100vh;display:block}
 </style>
 </head>
 <body>
+<canvas id="gl"></canvas>
 <canvas id="game" aria-label="Samudrapur game view"></canvas>
 <section id="title">
   <div class="in">
@@ -81,10 +82,12 @@ canvas#game{position:fixed;inset:0;width:100vw;height:100vh;display:block}
   <button class="tb" id="tM">Map</button>
   <button class="tb" id="tP">II</button>
 </div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="js/world.js"></script>
 <script src="js/draw.js"></script>
 <script src="js/entities.js"></script>
 <script src="js/missions.js"></script>
+<script src="js/render3d.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>
